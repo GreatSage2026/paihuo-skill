@@ -1,0 +1,16 @@
+{
+  "codex": {
+    "label": "GPT",
+    "kind": "codex",
+    "model": "gpt-6.3-astra",
+    "good_at": "写代码主力：跨几层的新功能、后端逻辑、边界情况多的活、难查的 bug、审代码",
+    "watch_out": "汇报偏技术，要翻成大白话再告诉用户"
+  },
+  "gemini": {
+    "label": "Gemini",
+    "kind": "agy",
+    "model": "gemini-4-neon",
+    "good_at": "探路：读一大片陌生代码、长文档、表格、图片和视频，理清现状，多想几条思路；也能写前端和文案",
+    "watch_out": "会漏细节，也会说得太肯定，关键结论要自己核对；写代码返工偏多"
+  }
+}
