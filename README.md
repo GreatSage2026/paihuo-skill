@@ -1,5 +1,7 @@
 # 派活：你说需求，Claude 去安排
 
+中文 | [English](README.en.md)
+
 Claude、GPT、Gemini 各有擅长的活，但在几个窗口之间来回复制粘贴很烦。装上这个 Claude Code Skill 以后，你只在 Claude Code 里说需求，它来决定自己做还是派出去、派给谁、用多高的推理档位，做完由它验收。
 
 ## 它替你决定三件事
@@ -50,7 +52,7 @@ DeepSeek 适合量大、规则清楚、容易检查的活，比如批量改名�
 2. 打开它提示的文件 `~/.config/paihuo/deepseek.env`，把密钥填在等号后面。别把密钥发到对话里。
 3. 说「派个小活给 DeepSeek 试试」。
 
-以后遇到对口的活，它会自己想到 DeepSeek。
+以后遇到对口的活，它会自己想到 DeepSeek。接入流程目前是用本机的假接口测通的，还没用真的 DeepSeek 跑过。
 
 别的模型有两种接法，直接把信息告诉 Claude 就行：
 
@@ -105,6 +107,9 @@ python3 ~/.claude/skills/paihuo/worker.py remote codex myserver
 - 需求原文和项目代码会发给你选的模型厂商，保密项目先确认能不能发。
 - GPT、Gemini 和按接口接入的模型都在沙箱里运行，只改当前项目，不提交 git。探路时只看不改，动了文件会提醒。
 - 密钥只存在你自己的文件里，别人能读这个文件时脚本会拒绝运行。
-- 派给别家模型前会清掉 Claude 的登录信息，不会带过去。
+- 派活前会清掉 Claude 的登录信息，还有名字像密钥的环境变量（比如 `GITHUB_TOKEN`、`AWS_SECRET_ACCESS_KEY`、带密码的数据库地址），只留工人自己登录要用的。靠名字判断，起名特别的可能漏掉。工人确实要用某个变量，就在 `~/.config/paihuo/workers.json` 里给它写上 `"keep_env": ["变量名"]`。
+- 清掉的只是环境变量。电脑上的密钥文件（比如 `~/.aws`、项目里的 `.env`）没有隔离，在本机干活的工人有可能读到。
+- 验收时跑的测试命令用的是你原来的环境，里面会运行工人刚写的代码。
+- Gemini 探路时「只看不改」靠的是提示词，没有强制锁住。它动了文件会提醒你，但被 git 忽略的文件（比如 `.env`）被改了发现不了。GPT 探路用的是只读沙箱。
 
 检查脚本本身：`python3 -m unittest discover tests`

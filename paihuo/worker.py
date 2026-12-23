@@ -28,6 +28,10 @@ HOME = Path(os.environ.get("PAIHUO_HOME", Path.home() / ".config" / "paihuo"))
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30"]
 MARK = b"\n==paihuo-result==\n"
+# 名字像密钥的环境变量不带给工人，只留它自己登录要用的；还想留别的，在 workers.json 里写 keep_env
+SECRET = re.compile(r"TOKEN|SECRET|PASSW|CREDENTIAL|APIKEY|(^|_)KEY(_|$)|(^|_)(PAT|COOKIE)$|^SSH_AUTH_SOCK$", re.I)
+SECRET_URL = re.compile(r"://[^/\s@]*:[^/\s@]+@")
+OWN_KEYS = {"codex": ["OPENAI_API_KEY", "CODEX_API_KEY"], "agy": ["GEMINI_API_KEY", "GOOGLE_API_KEY"]}
 PROGRAMS = {"codex": "codex", "agy": "agy", "claude": "claude"}
 DEEPSEEK = {
     "label": "DeepSeek",
@@ -119,10 +123,21 @@ def snapshot():
 
 
 def clean_env(worker):
-    """只有用 Claude 自己登录的工人才能继承 Claude 的变量，别家一律清掉，免得把登录信息发出去。"""
-    if worker["kind"] == "claude" and not worker.get("url"):
-        return {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
-    return {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))}
+    """Claude 的变量只给用 Claude 自己登录的工人；其他像密钥的变量谁也不给，免得被带出去。"""
+    own_claude = worker["kind"] == "claude" and not worker.get("url")
+    keep = OWN_KEYS.get(worker["kind"], []) + worker.get("keep_env", [])
+    if worker.get("host"):
+        keep = keep + ["SSH_AUTH_SOCK"]  # 只给本机的 ssh 登录用，不会传到服务器
+    env = {}
+    for key, value in os.environ.items():
+        if key.startswith(("CLAUDE", "ANTHROPIC")):
+            passed = own_claude and key != "CLAUDECODE"
+        else:
+            secret = SECRET.search(key) or (SECRET_URL.search(value) and not key.lower().endswith("_proxy"))
+            passed = key in keep or not secret
+        if passed:
+            env[key] = value
+    return env
 
 
 def build(worker, mode, effort, prompt, report):

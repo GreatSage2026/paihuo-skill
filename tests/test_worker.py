@@ -71,6 +71,20 @@ class WorkerTest(unittest.TestCase):
         self.assertIn("ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic", seen)
         self.assertIn(f"CLAUDE_CONFIG_DIR={self.home}", seen)
 
+    def test_unrelated_secrets_are_not_passed_on(self):
+        secrets = {name: "leak" for name in ("GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "PGPASSWORD",
+                                             "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_API_KEY", "SSH_AUTH_SOCK")}
+        secrets["DATABASE_URL"] = "postgres://me:leak@db/app"
+        self.run_worker("codex", OPENAI_API_KEY="own-key", https_proxy="http://me:pw@proxy:1", MONKEY="fine", **secrets)
+        seen = (self.repo / ".paihuo" / "env.txt").read_text()
+        self.assertNotIn("leak", seen)
+        for kept in ("OPENAI_API_KEY=own-key", "https_proxy=http://me:pw@proxy:1", "MONKEY=fine", "PATH="):
+            self.assertIn(kept, seen)
+        self.home.mkdir(exist_ok=True)
+        (self.home / "workers.json").write_text(json.dumps({"codex": {"keep_env": ["GITHUB_TOKEN"]}}))
+        self.run_worker("codex", GITHUB_TOKEN="allowed")
+        self.assertIn("GITHUB_TOKEN=allowed", (self.repo / ".paihuo" / "env.txt").read_text())
+
     def test_key_file_must_be_private_and_filled(self):
         self.call("add", "deepseek")
         self.assertIn("密钥还没填", self.run_worker("deepseek")[1])
