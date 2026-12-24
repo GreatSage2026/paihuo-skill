@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""派活的脚本。只用标准库。
+"""派活的脚本。只用标准库。总指挥可以是 Claude Code、Codex，或别的能读 Skill、能跑命令的 Agent。
 
 worker.py list                          能派给谁、各自擅长什么
 worker.py run <工人> <任务文件> -d 在干什么 -w 为什么派给它 [-m explore|write] [-e 档位] [-t 测试命令]
-worker.py add deepseek                  接入 DeepSeek（密钥由用户自己填进文件）
+worker.py add deepseek|kimi|glm         接入 DeepSeek、Kimi、智谱（密钥由用户自己填进文件）
 worker.py add <名字> --kind claude --url 接口地址 --model 模型 --good-at 擅长什么
 worker.py add <名字> --kind command --command "命令" --good-at 擅长什么
 worker.py remote <工人> <ssh 名字|off>    让这个工人在远程服务器上干活，off 改回本机
@@ -33,17 +33,29 @@ SECRET = re.compile(r"TOKEN|SECRET|PASSW|CREDENTIAL|APIKEY|(^|_)KEY(_|$)|(^|_)(P
 SECRET_URL = re.compile(r"://[^/\s@]*:[^/\s@]+@")
 OWN_KEYS = {"codex": ["OPENAI_API_KEY", "CODEX_API_KEY"], "agy": ["GEMINI_API_KEY", "GOOGLE_API_KEY"]}
 PROGRAMS = {"codex": "codex", "agy": "agy", "claude": "claude"}
-DEEPSEEK = {
-    "label": "DeepSeek",
-    "kind": "claude",
-    "model": "deepseek-flash[1m]",
-    "url": "https://api.deepseek.com/anthropic",
-    "good_at": "量大、规则清楚、容易检查的活：批量改名、补注释和测试、整理数据、翻译文案，按量付费很便宜",
-    "watch_out": "拿不准的设计和难查的 bug 先别给它",
+PRESETS = {
+    "deepseek": {
+        "label": "DeepSeek", "kind": "claude", "model": "deepseek-flash[1m]", "url": "https://api.deepseek.com/anthropic",
+        "good_at": "量大、规则清楚、容易检查的活：批量改名、补注释和测试、整理数据、翻译文案，按量付费很便宜",
+        "watch_out": "设计没写清楚的活和难查的 bug 先别给它",
+    },
+    "kimi": {
+        "label": "Kimi", "kind": "claude", "model": "kimi-k3[1m]", "url": "https://api.moonshot.cn/anthropic",
+        "good_at": "照着写好的设计做具体的活：加接口、写页面、补测试",
+        "watch_out": "没有实测过，先从小活开始派",
+    },
+    "glm": {
+        "label": "智谱 GLM", "kind": "claude", "model": "glm-5.4[1m]", "url": "https://open.bigmodel.cn/api/anthropic",
+        "good_at": "照着写好的设计做具体的活：加接口、写页面、补测试",
+        "watch_out": "没有实测过，先从小活开始派",
+    },
 }
+# 总指挥自己的设置和 Skill 所在的目录，不算项目改动，也不上传
+NOT_PROJECT = [":!.claude", ":!.agents", ":!.codex"]
 RULES = {
-    "write": "只改当前目录里的文件，不要提交 git，不要动 .paihuo 和 .claude，不要再派给别的 AI。做完自己跑测试。"
-             "最后用不超过 8 行汇报：做了什么、测试结果、没做完或拿不准的地方。",
+    "write": "按任务单里的设计做，不要另想一套方案。设计走不通，或者缺了要紧的决定，就停下来，在汇报里写明卡在哪，不要自己猜。"
+             "只改当前目录里的文件，不要提交 git，不要动 .paihuo、.claude、.agents 和 .codex，不要再派给别的 AI。做完自己跑测试。"
+             "最后用不超过 8 行汇报：做了什么、测试结果、没做完或拿不准的地方、哪里跟设计不一样。",
     "explore": "这次只看不改，不要新建、修改或删除任何文件，也不要再派给别的 AI。"
                "最后用不超过 25 行汇报：结论、相关文件和行号、要注意的坑。每条标明是「查过」还是「推测」。",
 }
@@ -114,8 +126,8 @@ def git(*args):
 
 
 def snapshot():
-    digest = hashlib.sha256(git("diff", "HEAD", "--", ".", ":!.claude"))
-    for name in git("ls-files", "-o", "--exclude-standard", "-z", "--", ".", ":!.claude").split(b"\0"):
+    digest = hashlib.sha256(git("diff", "HEAD", "--", ".", *NOT_PROJECT))
+    for name in git("ls-files", "-o", "--exclude-standard", "-z", "--", ".", *NOT_PROJECT).split(b"\0"):
         path = Path(os.fsdecode(name))
         if name and path.is_file():
             digest.update(name + path.read_bytes())
@@ -132,6 +144,8 @@ def clean_env(worker):
     for key, value in os.environ.items():
         if key.startswith(("CLAUDE", "ANTHROPIC")):
             passed = own_claude and key != "CLAUDECODE"
+        elif key.startswith("CODEX_") and key != "CODEX_HOME":
+            passed = key in keep  # 总指挥是 Codex 时，它这次会话的编号和沙箱标记不传给工人
         else:
             secret = SECRET.search(key) or (SECRET_URL.search(value) and not key.lower().endswith("_proxy"))
             passed = key in keep or not secret
@@ -165,7 +179,7 @@ def build(worker, mode, effort, prompt, report):
         if worker.get("url"):
             extra["ANTHROPIC_BASE_URL"] = worker["url"]
             extra["CLAUDE_CONFIG_DIR"] = str(HOME / "claude-config")  # 读不到本机 Claude 的登录和设置
-            for slot in ("OPUS", "SONNET", "HAIKU"):
+            for slot in ("OPUS", "SONNET", "HAIKU", "FABLE"):
                 extra[f"ANTHROPIC_DEFAULT_{slot}_MODEL"] = model
             extra["CLAUDE_CODE_SUBAGENT_MODEL"] = model
         return command, prompt, extra
@@ -179,7 +193,7 @@ def run_remote(host, command, stdin, raw, errors, report, patch):
 git init -q . && git add -Af . && git -c user.name=paihuo -c user.email=paihuo@localhost commit -qm start --allow-empty --no-verify || exit 1
 {shlex.join(command)} < ../stdin > ../out/raw 2> ../out/err
 echo $? > ../out/code
-git add -A . && git diff --cached --binary HEAD -- . ':!.paihuo' ':!.claude' > ../out/patch
+git add -A . && git diff --cached --binary HEAD -- . ':!.paihuo' {shlex.join(NOT_PROJECT)} > ../out/patch
 """
     pack = io.BytesIO()
     with tarfile.open(fileobj=pack, mode="w:gz") as tar:
@@ -187,7 +201,7 @@ git add -A . && git diff --cached --binary HEAD -- . ':!.paihuo' ':!.claude' > .
             info = tarfile.TarInfo(name)
             info.size = len(text.encode())
             tar.addfile(info, io.BytesIO(text.encode()))
-        for name in sorted(set(git("ls-files", "-co", "--exclude-standard", "-z", "--", ".", ":!.claude").split(b"\0"))):
+        for name in sorted(set(git("ls-files", "-co", "--exclude-standard", "-z", "--", ".", *NOT_PROJECT).split(b"\0"))):
             path = os.fsdecode(name)
             if name and (os.path.islink(path) or os.path.isfile(path)):
                 tar.add(path, "project/" + path, recursive=False)
@@ -302,11 +316,13 @@ def cmd_run(args):
     if text:
         print(f"--- 汇报\n{text[:8000] if args.mode == 'explore' else text[-1500:]}")
     if args.mode == "write" or changed:
-        print("--- 改动\n" + git("status", "--short", "-uall", "--", ".", ":!.claude").decode(errors="replace").rstrip())
+        print("--- 改动\n" + git("status", "--short", "-uall", "--", ".", *NOT_PROJECT).decode(errors="replace").rstrip())
     if test is not None and test.returncode:
         print("--- 测试\n" + "\n".join(test.stdout.decode(errors="replace").splitlines()[-20:]))
     if code or not text:
         print("--- 出错信息\n" + errors.read_text(encoding="utf-8", errors="replace")[-800:])
+        if os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):  # 在沙箱外运行时这个标记也在，所以只能当线索
+            print("总指挥是 Codex：如果这条命令还没有申请在沙箱外运行，先申请，沙箱里连不上网")
     if code or stuck:
         sys.exit(1)
 
@@ -334,8 +350,8 @@ def cmd_remote(args):
 def cmd_add(args):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
         fail("名字只用小写字母、数字和连字符")
-    if args.name == "deepseek" and not args.kind:
-        worker = dict(DEEPSEEK)
+    if args.name in PRESETS and not args.kind:
+        worker = dict(PRESETS[args.name])
     else:
         if args.kind not in ("claude", "command") or not args.good_at:
             fail("写明 --kind（claude 或 command）和 --good-at（它擅长什么，派活时靠这句话选人）")

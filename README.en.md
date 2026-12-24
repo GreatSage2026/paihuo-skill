@@ -1,71 +1,91 @@
-# paihuo: you say what you need, Claude hands out the work
+# paihuo: put your smartest AI in charge
 
 [中文](README.md) | English
 
-Claude, GPT and Gemini are each good at different jobs, but copying and pasting between several windows is tiring. With this Claude Code skill you describe what you need in Claude Code only. Claude decides whether to do it itself or hand it out, who gets it and how much reasoning effort to use, then checks the result.
+Install this skill in the smartest AI agent you have, either Claude Code or Codex. You tell it what you need. It acts as the architect, works out the design, hands the work to cheaper models, and checks the result.
+
+There are two reasons to work this way:
+
+- **No switching between windows.** You explain what you need once, with no copying and pasting.
+- **Your best model does only what needs it.** The smartest model usually has the tightest limits, so it spends them on design and checking. Writing lots of code and reading lots of material goes to others.
 
 *Paihuo* (派活) is Chinese for "handing out work". The skill's own instructions and the script's output are in Chinese. You can edit `paihuo/SKILL.md` if you want them in another language.
 
-## It decides three things for you
+## Who leads and who does the work
 
-**1. Whether to hand it out.** Claude does small jobs itself, because handing them out costs more. It hands out big features that span database, API and web page, or exploring a large unfamiliar codebase.
+| You have | Lead | Workers |
+|---|---|---|
+| Claude + Codex or Gemini | Claude | GPT, Gemini |
+| Codex + other models | Codex | DeepSeek, Kimi, GLM |
+| Codex only | Its strongest model | Its cheaper models, see "Change who does what" |
 
-**2. Who gets it.**
+The lead is responsible for:
 
-| Who | Default jobs |
-|---|---|
-| Claude | Understanding the request, planning, UI polish, checking the result |
-| GPT (Codex) | Features across several layers, backend logic, hard bugs, code review |
-| Gemini (Antigravity) | Exploring: unfamiliar code, long documents, images and video |
-| Models you add | Whatever you wrote as "good at" when you added them |
+1. **Design.** How data is stored, what the API looks like, what happens on errors, the steps, and which files each step changes. All of it goes into a task sheet. The worker follows it and does not have to invent a plan.
+2. **Who gets it.** It picks by what each model is good at. By default GPT writes features across several layers, tracks down hard bugs and reviews code. Gemini reads unfamiliar code, long documents, images and video. Models you add are chosen by the "good at" line you wrote.
+3. **How hard to think.** `low` for mechanical work, `medium` for features with a clear design, `high` for concurrency, permissions, migrations and hard bugs. `xhigh` and `max` are only used after `high` has failed.
+4. **Checking.** The task sheet says in advance how the work will be checked. The lead goes through each check and sends back what fails, at most twice, then fixes the rest itself.
 
-**3. How hard to think.** `low` for mechanical work, `medium` for ordinary features, `high` for concurrency, permissions, migrations and hard bugs. `xhigh` and `max` are only used after `high` has failed.
-
-This split is a starting point, not a verdict. Models change quickly, so adjust it to your own experience. See "Change who does what" below.
+The lead does small jobs itself, because handing them out costs more. It hands out big features that span database, API and web page, high-volume repetitive work, or exploring a large unfamiliar codebase.
 
 ## Install
 
-You need macOS or Linux, Claude Code, Python 3, and a git repository with at least one commit. You also need at least one worker: a logged-in `codex` (it can be on a remote server), a logged-in `agy`, or a model you add yourself. One is enough; Claude works with whoever is available.
+You need macOS or Linux, Python 3, and a git repository with at least one commit. The lead can be Claude Code or Codex. You also need at least one worker: a logged-in `codex` (it can be on a remote server), a logged-in `agy` (Antigravity), or a model you add yourself.
 
-Copy the `paihuo` folder to `~/.claude/skills/` for all projects, or to `.claude/skills/` inside one project.
+Copy the `paihuo` folder to where your lead looks for skills:
+
+| Lead | All projects | One project |
+|---|---|---|
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` in the project |
+| Codex | `~/.agents/skills/` | `.agents/skills/` in the project |
+
+Codex's sandbox has no network access by default, so when it hands out work it asks you to let `worker.py` run outside the sandbox. Approve that request.
 
 ## Use
 
-Say this in Claude Code:
+Say this to the lead:
 
-- "Use paihuo for the following request": Claude decides whether to hand it out, and to whom
+- "Use paihuo for the following request": it does the design and decides whether to hand it out, and to whom
 - "Have Gemini look at this project first" or "Give this job to GPT": you pick the worker
 - "What has been handed out?": shows the log
 
 Each time, it tells you who got the job, what they are doing and why. An example, translated:
 
 ```
-▶ To GPT, writing code (medium): build the CSV import. Lots of edge cases, and it is careful with those.
+▶ To GPT, writing code (medium): build the CSV import. The design is settled, and it is careful with details.
 ■ GPT finished in 84 seconds, tests pass. I am checking it now.
 ```
 
-Records are kept in `.paihuo/` in your project. That folder is added to your local git exclude list, so it will not be committed.
+Task sheets and records are kept in `.paihuo/` in your project. That folder is added to your local git exclude list, so it will not be committed.
 
-## Add DeepSeek or another model
+## Add DeepSeek, Kimi, GLM or another model
 
-DeepSeek suits high-volume work with clear rules that is easy to check, such as bulk renames, adding comments and tests, or tidying data. It is a pay-as-you-go API, so first get a key from the [DeepSeek platform](https://platform.deepseek.com). There is nothing else to install: it runs through the Claude Code already on your computer, with DeepSeek's model behind it.
+The API addresses and model names for these three are built in, taken from their official docs on 2026-12-24. You only need a key:
 
-1. Tell Claude "use paihuo to add DeepSeek".
+| Model | Tell the lead | Get a key |
+|---|---|---|
+| DeepSeek | "use paihuo to add DeepSeek" | [DeepSeek platform](https://platform.deepseek.com) |
+| Kimi | "use paihuo to add Kimi" | [Kimi platform](https://platform.kimi.com) |
+| GLM (Zhipu) | "use paihuo to add GLM" | [Zhipu platform](https://open.bigmodel.cn) |
+
+They run through the Claude Code command line, so it must be installed, but you do not need to log in to a Claude account. Each uses its own key and quota. Taking DeepSeek as the example:
+
+1. Tell the lead "use paihuo to add DeepSeek".
 2. Open the file it points you to, `~/.config/paihuo/deepseek.env`, and put the key after the equals sign. Do not paste the key into the chat.
 3. Say "give DeepSeek a small job to try".
 
-After that, Claude will think of DeepSeek when a suitable job comes up. This setup has been tested against a local mock API, not yet against the real DeepSeek service.
+After that, the lead will think of DeepSeek when a suitable job comes up. This setup has been tested against a local mock API, not yet against any of the three real services, so start with a small job.
 
-Other models can be added in two ways. Just give Claude the details:
+Other models can be added in two ways. Just give the lead the details:
 
 - **Models with an Anthropic-compatible API**: the API address, the model name, and what you want it to do.
 - **Tools with their own command line**: a command that reads the task from standard input and writes its answer to standard output, and what you want it to do. Such a tool manages its own permissions; the script does not add a sandbox.
 
 ## Run Codex on a server
 
-If Codex is logged in on another machine, or you do not want it using your computer's resources, put it on a remote server. You still talk to Claude Code locally, and the changes come back to your computer automatically.
+If Codex is logged in on another machine, or you do not want it using your computer's resources, put it on a remote server. You still talk to the lead locally, and the changes come back to your computer automatically.
 
-The server needs a logged-in `codex`, plus `git` and `tar`, and `ssh name` must work from your computer without a password. Then tell Claude "use paihuo to have GPT work on my server myserver from now on". It runs:
+The server needs a logged-in `codex`, plus `git` and `tar`, and `ssh name` must work from your computer without a password. Then tell the lead "use paihuo to have GPT work on my server myserver from now on". It runs (with Codex as the lead, the path is `~/.agents/skills/`):
 
 ```bash
 python3 ~/.claude/skills/paihuo/worker.py remote codex myserver
@@ -90,9 +110,29 @@ The defaults are in `paihuo/workers.json`. Put your changes in `~/.config/paihuo
 }
 ```
 
+With only a Codex subscription, its strong model can still lead a cheaper one. Add a worker that uses the cheaper model to the same file:
+
+```json
+{
+  "luna": {
+    "label": "GPT-6-Luna",
+    "kind": "codex",
+    "model": "gpt-6-luna",
+    "good_at": "cheap and fast: writes code from a finished design",
+    "watch_out": "do not give it work without a clear design"
+  }
+}
+```
+
 ## How much it saves
 
-Saving usage is a side benefit, and it only shows on big jobs. We ran three requests on the same small project, 30 runs in total, and all passed acceptance tests written beforehand. The figures are average usage on the Claude side only, converted by Claude Code at API prices. They do not include the workers' own usage.
+In the current version the lead finishes the design before handing work out. On the same large job (database to web page, 600–700 lines), Claude led 5 runs. No worker had to redo anything, and all 13 acceptance tests written beforehand passed each time.
+
+It did not save much usage. The 2 runs with the final rules averaged $0.80 on the Claude side, 6% less than the $0.855 Opus 5.6 used alone. The 3 runs made while the rules were being tuned used $0.82 to $0.95. Design and checking take usage too, so at this size the gain is mostly less rework. To save usage, look to bigger jobs, repetitive high-volume work and exploring.
+
+Codex has led 1 run: GPT-6.3 Astra did the design and GPT-6-Luna wrote the code, with one round of rework, and all 13 tests passed. Measured on 2026-12-24. With so few runs, treat this as a rough guide.
+
+The figures below are older. Claude was the lead, and that version passed on the request without writing a design. Big jobs saved more, but 6 of 9 needed rework. We ran three requests on the same small project, 30 runs in total, and all passed acceptance tests written beforehand. The figures are average usage on the Claude side only, converted by Claude Code at API prices. They do not include the workers' own usage.
 
 | Request | Opus 5.6 alone | Handed to GPT | Handed to Gemini |
 |---|---|---|---|
@@ -109,7 +149,7 @@ Exploring was tested separately, by asking in a real project where three notific
 - Your request and project code are sent to the company behind the model you choose. For confidential projects, check that this is allowed first.
 - GPT, Gemini and models added through an API run in a sandbox, only change the current project and do not commit to git. When exploring they are told only to read, and you are warned if files changed.
 - Keys you add stay in your own file. The script refuses to run if other users can read that file.
-- Before handing out work, the script removes Claude's login details and environment variables whose names look like secrets (such as `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, or a database address containing a password). It keeps only what the worker needs for its own login. This goes by name, so unusually named secrets can be missed. If a worker really needs a variable, add `"keep_env": ["NAME"]` to it in `~/.config/paihuo/workers.json`.
+- Before handing out work, the script removes the lead's own login details and environment variables whose names look like secrets (such as `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, or a database address containing a password). It keeps only what the worker needs for its own login. This goes by name, so unusually named secrets can be missed. If a worker really needs a variable, add `"keep_env": ["NAME"]` to it in `~/.config/paihuo/workers.json`.
 - Only environment variables are removed. Key files on your computer, such as `~/.aws` or the project's `.env`, are not isolated, and a worker running on your computer may be able to read them.
 - The test command used for checking runs in your normal environment, and it runs code the worker has just written.
 - When Gemini explores, "read only" is an instruction in the prompt, not an enforced limit. You are warned if it changes files, but changes to files ignored by git, such as `.env`, are not detected. GPT explores in a read-only sandbox.

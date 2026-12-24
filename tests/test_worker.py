@@ -39,7 +39,8 @@ class WorkerTest(unittest.TestCase):
         for name, text in (("codex", FAKE), ("claude", FAKE), ("ssh", FAKE_SSH)):
             (programs / name).write_text(text)
             (programs / name).chmod(0o755)
-        self.env = {**os.environ, "PATH": f"{programs}:{os.environ['PATH']}", "PAIHUO_HOME": str(self.home)}
+        clean = {key: value for key, value in os.environ.items() if not key.startswith("CODEX_")}
+        self.env = {**clean, "PATH": f"{programs}:{os.environ['PATH']}", "PAIHUO_HOME": str(self.home)}
         (self.repo / "a.txt").write_text("a\n")
         (self.repo / ".paihuo" / "task.md").write_text("task\n")
         for command in (["init", "-q"], ["add", "a.txt"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i"]):
@@ -84,6 +85,27 @@ class WorkerTest(unittest.TestCase):
         (self.home / "workers.json").write_text(json.dumps({"codex": {"keep_env": ["GITHUB_TOKEN"]}}))
         self.run_worker("codex", GITHUB_TOKEN="allowed")
         self.assertIn("GITHUB_TOKEN=allowed", (self.repo / ".paihuo" / "env.txt").read_text())
+
+    def test_codex_can_be_the_commander(self):
+        # 申请到沙箱外运行以后，这个标记还在，不能拦；只在出错时提醒
+        self.assertNotIn("沙箱外", self.run_worker("codex", CODEX_SANDBOX_NETWORK_DISABLED="1", FAKE="edit")[1])
+        self.assertIn("沙箱外", self.run_worker("codex", CODEX_SANDBOX_NETWORK_DISABLED="1", FAKE="fail")[1])
+        self.run_worker("codex", CODEX_THREAD_ID="mine", CODEX_HOME="/codex-home", CODEX_API_KEY="own-key")
+        seen = (self.repo / ".paihuo" / "env.txt").read_text()
+        self.assertNotIn("CODEX_THREAD_ID", seen)
+        self.assertIn("CODEX_HOME=/codex-home", seen)
+        self.assertIn("CODEX_API_KEY=own-key", seen)
+        skill = self.repo / ".agents" / "skills" / "x"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("x\n")
+        self.assertNotIn(".agents", self.run_worker("codex", FAKE="edit")[1])
+
+    def test_presets_only_need_a_key(self):
+        for name, url in (("kimi", "https://api.moonshot.cn/anthropic"), ("glm", "https://open.bigmodel.cn/api/anthropic")):
+            self.assertIn("密钥还没填", self.call("add", name)[1])
+            (self.home / f"{name}.env").write_text("ANTHROPIC_AUTH_TOKEN=user-key\n")
+            self.run_worker(name)
+            self.assertIn(f"ANTHROPIC_BASE_URL={url}", (self.repo / ".paihuo" / "env.txt").read_text())
 
     def test_key_file_must_be_private_and_filled(self):
         self.call("add", "deepseek")
